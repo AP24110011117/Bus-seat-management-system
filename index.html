@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bus Seat Booking Simulation</title>
+    <!-- Load Tailwind CSS for modern, clean styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom styles for the seat map */
+        body {
+            font-family: 'Inter', sans-serif;
+            min-height: 100vh;
+            background-color: #f7f7f7;
+        }
+
+        /* Seat Grid Layout for Responsiveness */
+        .seat-map-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr); /* 5 seats per row */
+            gap: 12px;
+            padding: 20px;
+            max-width: 600px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        /* Base Seat Styling */
+        .seat {
+            aspect-ratio: 1 / 1; /* Makes seats square */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: transform 0.1s ease-in-out, background-color 0.3s ease;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            user-select: none;
+        }
+
+        /* Available Seat */
+        .seat.available {
+            background-color: #d1fae5; /* Light Green */
+            color: #065f46; /* Dark Green Text */
+            border: 1px solid #34d399;
+        }
+
+        .seat.available:hover {
+            transform: translateY(-2px) scale(1.05);
+            background-color: #a7f3d0;
+        }
+
+        /* Booked Seat */
+        .seat.booked {
+            background-color: #fecaca; /* Light Red */
+            color: #991b1b; /* Dark Red Text */
+            border: 1px solid #f87171;
+            cursor: not-allowed;
+        }
+
+        /* Interactive Elements */
+        .btn-primary {
+            @apply bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-4 rounded-lg transition duration-200 shadow-md;
+        }
+        .btn-secondary {
+            @apply bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold py-2 px-4 rounded-lg transition duration-200 shadow-sm;
+        }
+    </style>
+</head>
+<body class="p-4 flex flex-col items-center">
+
+    <div class="max-w-4xl w-full p-8 bg-white rounded-xl shadow-2xl mt-10">
+        <h1 class="text-3xl font-bold text-center text-indigo-700 mb-6">Bus Seat Management System</h1>
+        <p class="text-center text-gray-500 mb-8">Total Seats: 20. Select a seat number (1-20) below to perform an action.</p>
+
+        <!-- Input and Control Panel -->
+        <div class="flex flex-col md:flex-row gap-4 mb-8 items-center justify-center border-b pb-6">
+            <input type="number" id="seatInput" min="1" max="20" placeholder="Enter Seat No. (1-20)"
+                   class="flex-1 w-full md:w-auto p-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 shadow-inner">
+
+            <button onclick="bookSeatFromInput()" class="btn-primary flex-1">Book Seat</button>
+            <button onclick="cancelSeatFromInput()" class="btn-secondary flex-1">Cancel Seat</button>
+            <button onclick="searchSeatFromInput()" class="btn-secondary flex-1">Search Seat</button>
+            <button onclick="displayAvailableSeats()" class="btn-secondary flex-1">Show All Available</button>
+        </div>
+
+        <!-- System Message Area -->
+        <div id="messageArea" class="min-h-12 p-3 rounded-lg text-center font-medium bg-gray-100 mb-8 text-gray-700 transition duration-300">
+            System ready. Enter a seat number and select an action.
+        </div>
+
+        <!-- Seat Map Visualization -->
+        <h2 class="text-xl font-semibold text-gray-700 mb-4 text-center">Seat Map</h2>
+        <div id="seatMap" class="seat-map-grid border border-gray-200 rounded-xl p-4 bg-gray-50">
+            <!-- Seats will be rendered here by JavaScript -->
+        </div>
+    </div>
+
+    <script>
+        // === CORE DATA STRUCTURE ===
+        /**
+         * The seat array is the source of truth for the entire simulation.
+         * 0 = Available, 1 = Booked.
+         * Array index 0 corresponds to Seat 1, index 19 to Seat 20.
+         */
+        let seats = Array(20).fill(0);
+        const MAX_SEATS = 20;
+
+        // === DOM REFERENCES ===
+        const seatMapElement = document.getElementById('seatMap');
+        const messageArea = document.getElementById('messageArea');
+        const seatInput = document.getElementById('seatInput');
+
+        /**
+         * Helper function to display messages to the user.
+         * @param {string} message - The text message to display.
+         * @param {string} type - 'success', 'error', or 'info'.
+         */
+        function displayMessage(message, type = 'info') {
+            let bgColor = 'bg-gray-100';
+            let textColor = 'text-gray-700';
+
+            switch (type) {
+                case 'success':
+                    bgColor = 'bg-green-100';
+                    textColor = 'text-green-800';
+                    break;
+                case 'error':
+                    bgColor = 'bg-red-100';
+                    textColor = 'text-red-800';
+                    break;
+                case 'warning':
+                    bgColor = 'bg-yellow-100';
+                    textColor = 'text-yellow-800';
+                    break;
+            }
+            messageArea.className = `min-h-12 p-3 rounded-lg text-center font-medium mb-8 transition duration-300 ${bgColor} ${textColor}`;
+            messageArea.textContent = message;
+        }
+
+        /**
+         * Validates the input seat number.
+         * @param {number} seatNumber - The 1-based seat number.
+         * @returns {boolean} - True if valid, false otherwise.
+         */
+        function validateSeat(seatNumber) {
+            if (seatNumber < 1 || seatNumber > MAX_SEATS || !Number.isInteger(seatNumber)) {
+                displayMessage(`Seat does not exist. Please enter a number between 1 and ${MAX_SEATS}.`, 'error');
+                return false;
+            }
+            return true;
+        }
+
+        // === CORE DSA LOGIC ===
+
+        /**
+         * Attempts to book a specific seat.
+         * @param {number} seatNumber - The 1-based seat number to book.
+         */
+        function bookSeat(seatNumber) {
+            if (!validateSeat(seatNumber)) return;
+
+            const index = seatNumber - 1; // Convert 1-based to 0-based index
+
+            if (seats[index] === 0) {
+                seats[index] = 1; // Mark as booked
+                renderSeats();
+                displayMessage(`Seat ${seatNumber} has been successfully booked.`, 'success');
+            } else {
+                displayMessage(`Seat ${seatNumber} is already booked. Please choose another.`, 'warning');
+            }
+        }
+
+        /**
+         * Attempts to cancel a booking for a specific seat.
+         * @param {number} seatNumber - The 1-based seat number to cancel.
+         */
+        function cancelSeat(seatNumber) {
+            if (!validateSeat(seatNumber)) return;
+
+            const index = seatNumber - 1;
+
+            if (seats[index] === 1) {
+                seats[index] = 0; // Mark as available
+                renderSeats();
+                displayMessage(`Seat ${seatNumber} booking is now successfully canceled and is available.`, 'success');
+            } else {
+                displayMessage(`Seat ${seatNumber} is already available (not booked).`, 'info');
+            }
+        }
+
+        /**
+         * Searches and reports the status of a specific seat.
+         * @param {number} seatNumber - The 1-based seat number to search.
+         */
+        function searchSeat(seatNumber) {
+            if (!validateSeat(seatNumber)) return;
+
+            const index = seatNumber - 1;
+
+            if (seats[index] === 1) {
+                displayMessage(`Seat ${seatNumber} is currently booked.`, 'error');
+            } else {
+                displayMessage(`Seat ${seatNumber} is free and available for booking.`, 'success');
+            }
+        }
+
+        /**
+         * Displays all available seat numbers.
+         */
+        function displayAvailableSeats() {
+            // Filter the array to get indices of available seats (where value is 0)
+            const availableSeats = seats
+                .map((status, index) => (status === 0 ? index + 1 : null))
+                .filter(seat => seat !== null); // Remove null entries
+
+            if (availableSeats.length === 0) {
+                displayMessage('All seats are currently booked!', 'error');
+            } else {
+                displayMessage(`Available Seats (${availableSeats.length}): ${availableSeats.join(', ')}`, 'info');
+            }
+        }
+
+        // === UI RENDERING & INTERACTION ===
+
+        /**
+         * Renders the visual representation of the seat array to the DOM.
+         * This function is called after every data change.
+         */
+        function renderSeats() {
+            seatMapElement.innerHTML = ''; // Clear existing map
+
+            seats.forEach((status, index) => {
+                const seatNumber = index + 1;
+                const seatDiv = document.createElement('div');
+                seatDiv.textContent = seatNumber;
+                seatDiv.id = `seat-${seatNumber}`;
+
+                const isBooked = status === 1;
+
+                // Add base class and status-specific class
+                seatDiv.className = `seat ${isBooked ? 'booked' : 'available'}`;
+
+                // Add click listener for visual interaction (allows quick booking/canceling)
+                seatDiv.addEventListener('click', () => {
+                    if (isBooked) {
+                        cancelSeat(seatNumber);
+                    } else {
+                        bookSeat(seatNumber);
+                    }
+                });
+
+                seatMapElement.appendChild(seatDiv);
+            });
+        }
+
+        /**
+         * Retrieves the seat number from the input field and attempts to book it.
+         */
+        function bookSeatFromInput() {
+            const seatNum = parseInt(seatInput.value);
+            if (!seatNum) {
+                displayMessage("Please enter a valid seat number.", 'error');
+                return;
+            }
+            bookSeat(seatNum);
+            seatInput.value = ''; // Clear input after action
+        }
+
+        /**
+         * Retrieves the seat number from the input field and attempts to cancel it.
+         */
+        function cancelSeatFromInput() {
+            const seatNum = parseInt(seatInput.value);
+            if (!seatNum) {
+                displayMessage("Please enter a valid seat number.", 'error');
+                return;
+            }
+            cancelSeat(seatNum);
+            seatInput.value = '';
+        }
+
+        /**
+         * Retrieves the seat number from the input field and searches for its status.
+         */
+        function searchSeatFromInput() {
+            const seatNum = parseInt(seatInput.value);
+            if (!seatNum) {
+                displayMessage("Please enter a valid seat number to search.", 'error');
+                return;
+            }
+            searchSeat(seatNum);
+        }
+
+        // === INITIALIZATION ===
+        window.onload = () => {
+            // Pre-book a few seats for a better initial state view
+            seats[4] = 1;  // Seat 5
+            seats[9] = 1;  // Seat 10
+            seats[12] = 1; // Seat 13
+
+            renderSeats(); // Draw the initial seat map
+            displayMessage('Welcome to the Bus Booking Simulator. Pre-booked seats: 5, 10, 13.', 'info');
+        };
+    </script>
+</body>
+</html>
